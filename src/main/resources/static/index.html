@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="data:,">
     <title>ChronoLock Vault</title>
     <style>
         :root {
@@ -93,7 +94,6 @@
 <div class="container">
     <h1>CHRONOLOCK ENGINE</h1>
 
-    <!-- UPLOAD EXAM SECTION -->
     <div class="card">
         <h2>Secure New Exam</h2>
         <form id="uploadForm">
@@ -118,7 +118,6 @@
         </form>
     </div>
 
-    <!-- DOWNLOAD EXAM SECTION -->
     <div class="card">
         <h2>Unlock Exam</h2>
         <form id="downloadForm">
@@ -133,58 +132,106 @@
 </div>
 
 <script>
-    // 1. Upload Logic
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const statusDiv = document.getElementById('uploadStatus');
-        statusDiv.textContent = "Encrypting and securing...";
-        statusDiv.className = "";
+        statusDiv.textContent = 'Encrypting and securing...';
+        statusDiv.className = '';
 
         const form = document.getElementById('uploadForm');
         const formData = new FormData(form);
 
         try {
-            // URL updated to relative path
             const response = await fetch('/api/exams/upload', {
                 method: 'POST',
                 body: formData
             });
 
             if (response.ok) {
-                statusDiv.textContent = "Exam secured successfully!";
-                statusDiv.className = "success";
+                statusDiv.textContent = 'Exam secured successfully!';
+                statusDiv.className = 'success';
                 form.reset();
             } else {
-                statusDiv.textContent = "Upload failed. Check backend logs.";
-                statusDiv.className = "error";
+                const raw = (await response.text()).trim();
+                const isMarkup = raw.startsWith('{') || raw.startsWith('<');
+                statusDiv.textContent = (!raw || isMarkup)
+                    ? `Upload failed (HTTP ${response.status}).`
+                    : raw;
+                statusDiv.className = 'error';
             }
         } catch (error) {
-            statusDiv.textContent = "Connection error. Is Spring Boot running?";
-            statusDiv.className = "error";
+            statusDiv.textContent = `Request failed: ${error.message}`;
+            statusDiv.className = 'error';
         }
     });
 
-    // 2. Download Logic
     document.getElementById('downloadForm').addEventListener('submit', async (e) => {
         e.preventDefault();
-        const paperCode = document.getElementById('downloadPaperCode').value;
+        const paperCode = document.getElementById('downloadPaperCode').value.trim();
         const statusDiv = document.getElementById('downloadStatus');
-        statusDiv.textContent = "Checking time-lock...";
-        statusDiv.className = "";
+        statusDiv.textContent = 'Checking time-lock...';
+        statusDiv.className = '';
 
         try {
-            // URL updated to relative path
-            const response = await fetch(`/api/exams/download/${paperCode}`, { method: 'GET' });  if (response.status === 403) { statusDiv.textContent = "ACCESS DENIED: Time-lock is still active."; statusDiv.className = "error"; } else if (response.status === 200) { statusDiv.textContent = "Time-lock bypassed. Downloading PDF..."; statusDiv.className = "success";  // Convert the response to a hidden download link and click it const blob = await response.blob(); const url = window.URL.createObjectURL(blob); const a = document.createElement('a'); a.style.display = 'none'; a.href = url; a.download = `Unlocked_${paperCode}.pdf`;
-                document.body.appendChild(a);
-                a.click();
-                window.URL.revokeObjectURL(url);
-            } else {
-                statusDiv.textContent = "Error: Exam not found.";
-                statusDiv.className = "error";
+            const response = await fetch(`/api/exams/download/${encodeURIComponent(paperCode)}`, {
+                method: 'GET',
+                cache: 'no-store'
+            });
+
+            if (response.status === 403) {
+                const msg = (await response.text()).trim();
+                const isMarkup = msg.startsWith('{') || msg.startsWith('<');
+                statusDiv.textContent = (!msg || isMarkup)
+                    ? 'ACCESS DENIED: Time-lock is still active.'
+                    : msg;
+                statusDiv.className = 'error';
+                return;
             }
+
+            if (response.status === 404) {
+                statusDiv.textContent = 'Error: Exam not found.';
+                statusDiv.className = 'error';
+                return;
+            }
+
+            if (!response.ok) {
+                const msg = (await response.text()).trim();
+                const isMarkup = msg.startsWith('{') || msg.startsWith('<');
+                statusDiv.textContent = (!msg || isMarkup)
+                    ? `Error: Unexpected response (HTTP ${response.status}).`
+                    : msg;
+                statusDiv.className = 'error';
+                return;
+            }
+
+            const blob = await response.blob();
+            const headerBytes = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
+            const headerText = new TextDecoder().decode(headerBytes);
+
+            if (!headerText.startsWith('%PDF-')) {
+                const msg = (await blob.text()).trim();
+                statusDiv.textContent = msg || 'Error: Server did not return a valid PDF.';
+                statusDiv.className = 'error';
+                return;
+            }
+
+            statusDiv.textContent = 'Paper unlocked. Downloading PDF...';
+            statusDiv.className = 'success';
+
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = url;
+            a.download = `Unlocked_${paperCode}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+            }, 100);
         } catch (error) {
-            statusDiv.textContent = "Connection error. Is Spring Boot running?";
-            statusDiv.className = "error";
+            statusDiv.textContent = `Request failed: ${error.message}`;
+            statusDiv.className = 'error';
         }
     });
 </script>
