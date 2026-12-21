@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChronoLock Vault</title>
+    <style>
+        :root {
+            --bg-color: #121212;
+            --surface-color: #1e1e1e;
+            --primary-color: #bb86fc;
+            --error-color: #cf6679;
+            --text-primary: #ffffff;
+            --text-secondary: #b3b3b3;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        .container {
+            width: 100%;
+            max-width: 600px;
+            padding: 20px;
+        }
+        h1 {
+            text-align: center;
+            color: var(--primary-color);
+            margin-bottom: 40px;
+            letter-spacing: 2px;
+        }
+        .card {
+            background-color: var(--surface-color);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.5);
+            margin-bottom: 30px;
+        }
+        .card h2 {
+            margin-top: 0;
+            border-bottom: 1px solid #333;
+            padding-bottom: 10px;
+        }
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            color: var(--text-secondary);
+        }
+        input[type="text"], input[type="datetime-local"], input[type="file"] {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #333;
+            border-radius: 6px;
+            background-color: #2c2c2c;
+            color: white;
+            box-sizing: border-box;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background-color: var(--primary-color);
+            color: #000;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.3s;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #9d50fa;
+        }
+        .error { color: var(--error-color); }
+        .success { color: #03dac6; }
+        #downloadStatus, #uploadStatus {
+            margin-top: 15px;
+            font-weight: bold;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>CHRONOLOCK ENGINE</h1>
+
+    <!-- UPLOAD EXAM SECTION -->
+    <div class="card">
+        <h2>Secure New Exam</h2>
+        <form id="uploadForm">
+            <div class="form-group">
+                <label>Paper Code (e.g., CS-2026)</label>
+                <input type="text" name="paperCode" required>
+            </div>
+            <div class="form-group">
+                <label>Subject</label>
+                <input type="text" name="subject" required>
+            </div>
+            <div class="form-group">
+                <label>Scheduled Unlock Time</label>
+                <input type="datetime-local" name="scheduledUnlockTime" required>
+            </div>
+            <div class="form-group">
+                <label>Exam PDF File</label>
+                <input type="file" name="file" accept=".pdf" required>
+            </div>
+            <button type="submit">Encrypt & Upload</button>
+            <div id="uploadStatus"></div>
+        </form>
+    </div>
+
+    <!-- DOWNLOAD EXAM SECTION -->
+    <div class="card">
+        <h2>Unlock Exam</h2>
+        <form id="downloadForm">
+            <div class="form-group">
+                <label>Paper Code</label>
+                <input type="text" id="downloadPaperCode" required>
+            </div>
+            <button type="submit">Request Decryption</button>
+            <div id="downloadStatus"></div>
+        </form>
+    </div>
+</div>
+
+<script>
+    // 1. Upload Logic
+    document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const statusDiv = document.getElementById('uploadStatus');
+        statusDiv.textContent = "Encrypting and securing...";
+        statusDiv.className = "";
+
+        const form = document.getElementById('uploadForm');
+        const formData = new FormData(form);
+
+        try {
+            // URL updated to relative path
+            const response = await fetch('/api/exams/upload', {
+                method: 'POST',
+                body: formData
+            });
+
+            if (response.ok) {
+                statusDiv.textContent = "Exam secured successfully!";
+                statusDiv.className = "success";
+                form.reset();
+            } else {
+                statusDiv.textContent = "Upload failed. Check backend logs.";
+                statusDiv.className = "error";
+            }
+        } catch (error) {
+            statusDiv.textContent = "Connection error. Is Spring Boot running?";
+            statusDiv.className = "error";
+        }
+    });
+
+    // 2. Download Logic
+    document.getElementById('downloadForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const paperCode = document.getElementById('downloadPaperCode').value;
+        const statusDiv = document.getElementById('downloadStatus');
+        statusDiv.textContent = "Checking time-lock...";
+        statusDiv.className = "";
+
+        try {
+            // URL updated to relative path
+            const response = await fetch(`/api/exams/download/${paperCode}`, { method: 'GET' });  if (response.status === 403) { statusDiv.textContent = "ACCESS DENIED: Time-lock is still active."; statusDiv.className = "error"; } else if (response.status === 200) { statusDiv.textContent = "Time-lock bypassed. Downloading PDF..."; statusDiv.className = "success";  // Convert the response to a hidden download link and click it const blob = await response.blob(); const url = window.URL.createObjectURL(blob); const a = document.createElement('a'); a.style.display = 'none'; a.href = url; a.download = `Unlocked_${paperCode}.pdf`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+            } else {
+                statusDiv.textContent = "Error: Exam not found.";
+                statusDiv.className = "error";
+            }
+        } catch (error) {
+            statusDiv.textContent = "Connection error. Is Spring Boot running?";
+            statusDiv.className = "error";
+        }
+    });
+</script>
+</body>
+</html>
