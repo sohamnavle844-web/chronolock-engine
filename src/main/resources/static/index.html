@@ -80,6 +80,10 @@
         button:hover {
             background-color: #9d50fa;
         }
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
         .error { color: var(--error-color); }
         .success { color: #03dac6; }
         #downloadStatus, #uploadStatus {
@@ -99,7 +103,7 @@
         <form id="uploadForm">
             <div class="form-group">
                 <label>Paper Code (e.g., CS-2026)</label>
-                <input type="text" name="paperCode" required>
+                <input type="text" name="paperCode" maxlength="64" autocomplete="off" required>
             </div>
             <div class="form-group">
                 <label>Subject</label>
@@ -111,9 +115,9 @@
             </div>
             <div class="form-group">
                 <label>Exam PDF File</label>
-                <input type="file" name="file" accept=".pdf" required>
+                <input type="file" name="file" accept="application/pdf,.pdf" required>
             </div>
-            <button type="submit">Encrypt & Upload</button>
+            <button type="submit">Encrypt &amp; Upload</button>
             <div id="uploadStatus"></div>
         </form>
     </div>
@@ -123,7 +127,7 @@
         <form id="downloadForm">
             <div class="form-group">
                 <label>Paper Code</label>
-                <input type="text" id="downloadPaperCode" required>
+                <input type="text" id="downloadPaperCode" maxlength="64" autocomplete="off" required>
             </div>
             <button type="submit">Request Decryption</button>
             <div id="downloadStatus"></div>
@@ -132,74 +136,92 @@
 </div>
 
 <script>
+    async function readErrorMessage(response, fallback) {
+        const raw = (await response.text()).trim();
+        if (!raw) return fallback;
+        try {
+            const data = JSON.parse(raw);
+            if (typeof data.error === 'string' && data.error.trim()) {
+                return (typeof data.message === 'string' && data.message.trim())
+                    ? `${data.error.trim()}: ${data.message.trim()}`
+                    : data.error.trim();
+            }
+            if (typeof data.message === 'string' && data.message.trim()) {
+                return data.message.trim();
+            }
+        } catch (_) {}
+        return (raw.startsWith('<') || raw.startsWith('{')) ? fallback : raw;
+    }
+
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const form = e.currentTarget;
+        const submitBtn = form.querySelector('button[type="submit"]');
         const statusDiv = document.getElementById('uploadStatus');
+
         statusDiv.textContent = 'Encrypting and securing...';
         statusDiv.className = '';
-
-        const form = document.getElementById('uploadForm');
-        const formData = new FormData(form);
+        submitBtn.disabled = true;
 
         try {
             const response = await fetch('/api/exams/upload', {
                 method: 'POST',
-                body: formData
+                body: new FormData(form)
             });
 
             if (response.ok) {
-                statusDiv.textContent = 'Exam secured successfully!';
+                const saved = await response.json().catch(() => null);
+                statusDiv.textContent = saved?.paperCode
+                    ? `Exam "${saved.paperCode}" secured successfully!`
+                    : 'Exam secured successfully!';
                 statusDiv.className = 'success';
                 form.reset();
             } else {
-                const raw = (await response.text()).trim();
-                const isMarkup = raw.startsWith('{') || raw.startsWith('<');
-                statusDiv.textContent = (!raw || isMarkup)
-                    ? `Upload failed (HTTP ${response.status}).`
-                    : raw;
+                statusDiv.textContent = await readErrorMessage(
+                    response,
+                    `Upload failed (HTTP ${response.status}).`
+                );
                 statusDiv.className = 'error';
             }
         } catch (error) {
             statusDiv.textContent = `Request failed: ${error.message}`;
             statusDiv.className = 'error';
+        } finally {
+            submitBtn.disabled = false;
         }
     });
 
     document.getElementById('downloadForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const form = e.currentTarget;
+        const submitBtn = form.querySelector('button[type="submit"]');
         const paperCode = document.getElementById('downloadPaperCode').value.trim();
         const statusDiv = document.getElementById('downloadStatus');
+
+        if (!paperCode) {
+            statusDiv.textContent = 'Paper code is required.';
+            statusDiv.className = 'error';
+            return;
+        }
+
         statusDiv.textContent = 'Checking time-lock...';
         statusDiv.className = '';
+        submitBtn.disabled = true;
 
         try {
-            const response = await fetch(`/api/exams/download/${encodeURIComponent(paperCode)}`, {
-                method: 'GET',
+            const response = await fetch(`/api/exams/unlock/${encodeURIComponent(paperCode)}`, {
+                method: 'POST',
                 cache: 'no-store'
             });
 
-            if (response.status === 403) {
-                const msg = (await response.text()).trim();
-                const isMarkup = msg.startsWith('{') || msg.startsWith('<');
-                statusDiv.textContent = (!msg || isMarkup)
-                    ? 'ACCESS DENIED: Time-lock is still active.'
-                    : msg;
-                statusDiv.className = 'error';
-                return;
-            }
-
-            if (response.status === 404) {
-                statusDiv.textContent = 'Error: Exam not found.';
-                statusDiv.className = 'error';
-                return;
-            }
-
             if (!response.ok) {
-                const msg = (await response.text()).trim();
-                const isMarkup = msg.startsWith('{') || msg.startsWith('<');
-                statusDiv.textContent = (!msg || isMarkup)
-                    ? `Error: Unexpected response (HTTP ${response.status}).`
-                    : msg;
+                let fallback = `Error: Request failed (HTTP ${response.status}).`;
+                if (response.status === 403) {
+                    fallback = 'ACCESS DENIED: Time-lock is still active.';
+                } else if (response.status === 404) {
+                    fallback = 'Error: Exam not found.';
+                }
+                statusDiv.textContent = await readErrorMessage(response, fallback);
                 statusDiv.className = 'error';
                 return;
             }
@@ -218,20 +240,23 @@
             statusDiv.textContent = 'Paper unlocked. Downloading PDF...';
             statusDiv.className = 'success';
 
+            const safeCode = paperCode.replace(/[^a-zA-Z0-9_-]/g, '_');
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.style.display = 'none';
             a.href = url;
-            a.download = `Unlocked_${paperCode}.pdf`;
+            a.download = `Unlocked_${safeCode}.pdf`;
             document.body.appendChild(a);
             a.click();
             setTimeout(() => {
                 document.body.removeChild(a);
                 window.URL.revokeObjectURL(url);
-            }, 100);
+            }, 1000);
         } catch (error) {
             statusDiv.textContent = `Request failed: ${error.message}`;
             statusDiv.className = 'error';
+        } finally {
+            submitBtn.disabled = false;
         }
     });
 </script>
