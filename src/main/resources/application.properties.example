@@ -1,0 +1,24 @@
+# Server Configuration
+server.port=8080
+spring.application.name=chronolock-engine
+
+# MySQL Database Connection
+spring.datasource.url=${CHRONOLOCK_DB_URL:jdbc:mysql://localhost:3306/chronolock_db}
+spring.datasource.username=${CHRONOLOCK_DB_USER:root}
+spring.datasource.password=${CHRONOLOCK_DB_PASSWORD}
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+# Hibernate ORM Settings
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=false
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQLDialect
+
+# AES-256 Encryption Key (Base64-encoded 32-byte key)
+chronolock.crypto.secret-key=${CHRONOLOCK_CRYPTO_SECRET_KEY}
+
+# JWT Configuration (minimum 32 characters for HS256)
+chronolock.jwt.secret=${CHRONOLOCK_JWT_SECRET}
+chronolock.jwt.expiration-ms=${CHRONOLOCK_JWT_EXPIRATION_MS:3600000}
+
+# Encrypted Vault Storage Path
+chronolock.storage.dir=${CHRONOLOCK_STORAGE_DIR:C:/ChronoLock/Vault}
