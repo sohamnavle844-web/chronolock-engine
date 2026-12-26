@@ -3,6 +3,7 @@ package com.chronolock.engine.service;
 import com.chronolock.engine.entity.ExamPaper;
 import com.chronolock.engine.repository.ExamPaperRepository;
 import com.chronolock.engine.util.EncryptionUtil;
+import com.chronolock.engine.util.PdfWatermarkUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -104,11 +105,14 @@ public class ExamPaperService {
         }
     }
 
-    public byte[] unlockAndGetExamPaper(String paperCode) {
+    public byte[] unlockAndGetExamPaper(String paperCode, String centerId) {
         if (paperCode == null || paperCode.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Paper code is required.");
         }
         String normalizedCode = paperCode.trim();
+        String normalizedCenter = (centerId == null || centerId.isBlank())
+                ? "UNASSIGNED"
+                : centerId.trim();
 
         ExamPaper paper = repository.findByPaperCode(normalizedCode)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -117,12 +121,8 @@ public class ExamPaperService {
                 ));
 
         // 1. Check time-lock
-        if (paper.isLocked() && !LocalDateTime.now().isBefore(paper.getScheduledUnlockTime())) {
-            paper.setLocked(false);
-            repository.save(paper);
-        }
-
-        if (paper.isLocked()) {
+        boolean shouldUnlock = paper.isLocked();
+        if (shouldUnlock && LocalDateTime.now().isBefore(paper.getScheduledUnlockTime())) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Access Denied: The scheduled unlock time has not been reached."
@@ -150,8 +150,9 @@ public class ExamPaperService {
         }
 
         // 3. Decrypt strictly in RAM (unlocked PDF never hits disk)
+        byte[] plainPdf;
         try {
-            return encryptionUtil.decrypt(encryptedBytes);
+            plainPdf = encryptionUtil.decrypt(encryptedBytes);
         } catch (SecurityException e) {
             throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR,
@@ -159,6 +160,26 @@ public class ExamPaperService {
                     e
             );
         }
+
+        // 4. Stamp dynamic forensic watermark strictly in RAM
+        byte[] watermarkedPdf;
+        try {
+            watermarkedPdf = PdfWatermarkUtil.applyWatermark(plainPdf, normalizedCode, normalizedCenter);
+        } catch (IOException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Failed to apply forensic watermark to exam PDF.",
+                    e
+            );
+        }
+
+        // 5. Mark unlocked only after decryption and watermarking succeed
+        if (shouldUnlock) {
+            paper.setLocked(false);
+            repository.save(paper);
+        }
+
+        return watermarkedPdf;
     }
 
     private boolean isValidPdf(byte[] bytes) {

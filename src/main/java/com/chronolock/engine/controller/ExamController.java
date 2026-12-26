@@ -1,6 +1,9 @@
 package com.chronolock.engine.controller;
 
+import com.chronolock.engine.dto.ExamPaperResponse;
+import com.chronolock.engine.entity.AuditLog;
 import com.chronolock.engine.entity.ExamPaper;
+import com.chronolock.engine.repository.AuditLogRepository;
 import com.chronolock.engine.service.ExamPaperService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
@@ -9,6 +12,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,14 +35,16 @@ public class ExamController {
     private static final String PAPER_CODE_PATTERN = "[a-zA-Z0-9_-]{1,64}";
 
     private final ExamPaperService service;
+    private final AuditLogRepository auditLogRepository;
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ExamPaper> uploadExam(
+    public ResponseEntity<ExamPaperResponse> uploadExam(
             @RequestParam("paperCode") String paperCode,
             @RequestParam("subject") String subject,
             @RequestParam("scheduledUnlockTime") String scheduledUnlockTime,
             @RequestParam("file") MultipartFile file) {
 
+        String actor = currentActor();
         String code = requireValidPaperCode(paperCode);
 
         if (subject == null || subject.isBlank()) {
@@ -66,18 +73,42 @@ public class ExamController {
         paper.setSubject(subject.trim());
         paper.setScheduledUnlockTime(unlockTime);
 
-        ExamPaper saved = service.saveExamPaperWithFile(paper, file);
-        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+        try {
+            ExamPaper saved = service.saveExamPaperWithFile(paper, file);
+            auditLogRepository.save(new AuditLog(
+                    "UPLOAD", "SUCCESS", code, actor,
+                    "Uploaded & encrypted for unlock at " + unlockTime));
+            return ResponseEntity.status(HttpStatus.CREATED).body(ExamPaperResponse.from(saved));
+        } catch (ResponseStatusException ex) {
+            auditLogRepository.save(new AuditLog(
+                    "UPLOAD", "FAILED", code, actor, ex.getReason()));
+            throw ex;
+        }
     }
 
     @PostMapping("/unlock/{paperCode}")
     public ResponseEntity<byte[]> unlockExam(@PathVariable String paperCode) {
+
+        String actor = currentActor();
+        String center = currentCenterId();
         String code = requireValidPaperCode(paperCode);
 
-        byte[] pdfBytes = service.unlockAndGetExamPaper(code);
+        byte[] pdfBytes;
+        try {
+            pdfBytes = service.unlockAndGetExamPaper(code, center);
+            auditLogRepository.save(new AuditLog(
+                    "UNLOCK", "SUCCESS", code, center,
+                    "Issued watermarked PDF to " + actor));
+        } catch (ResponseStatusException ex) {
+            String status = ex.getStatusCode().value() == 403 ? "DENIED" : "FAILED";
+            auditLogRepository.save(new AuditLog(
+                    "UNLOCK", status, code, center, ex.getReason()));
+            throw ex;
+        }
 
+        String safeCenter = center.replaceAll("[^a-zA-Z0-9_-]", "_");
         ContentDisposition disposition = ContentDisposition.attachment()
-                .filename("Unlocked_" + code + ".pdf")
+                .filename("Unlocked_" + code + "_" + safeCenter + ".pdf")
                 .build();
 
         return ResponseEntity.ok()
@@ -107,5 +138,18 @@ public class ExamController {
                     "Paper code may contain only letters, digits, '_' and '-' (max 64 characters).");
         }
         return code;
+    }
+
+    private String currentActor() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return (auth != null && auth.getName() != null) ? auth.getName() : "UNKNOWN";
+    }
+
+    private String currentCenterId() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getDetails() instanceof String centerId && !centerId.isBlank()) {
+            return centerId;
+        }
+        return currentActor();
     }
 }

@@ -10,6 +10,7 @@
             --bg-color: #121212;
             --surface-color: #1e1e1e;
             --primary-color: #bb86fc;
+            --secondary-color: #03dac6;
             --error-color: #cf6679;
             --text-primary: #ffffff;
             --text-secondary: #b3b3b3;
@@ -20,27 +21,28 @@
             color: var(--text-primary);
             display: flex;
             justify-content: center;
-            align-items: center;
+            align-items: flex-start;
             min-height: 100vh;
             margin: 0;
+            padding: 30px 0;
         }
         .container {
             width: 100%;
-            max-width: 600px;
+            max-width: 720px;
             padding: 20px;
         }
         h1 {
             text-align: center;
             color: var(--primary-color);
-            margin-bottom: 40px;
+            margin-bottom: 24px;
             letter-spacing: 2px;
         }
         .card {
             background-color: var(--surface-color);
-            padding: 30px;
+            padding: 26px 30px;
             border-radius: 12px;
             box-shadow: 0 8px 16px rgba(0,0,0,0.5);
-            margin-bottom: 30px;
+            margin-bottom: 24px;
         }
         .card h2 {
             margin-top: 0;
@@ -55,7 +57,10 @@
             margin-bottom: 5px;
             color: var(--text-secondary);
         }
-        input[type="text"], input[type="datetime-local"], input[type="file"] {
+        input[type="text"],
+        input[type="password"],
+        input[type="datetime-local"],
+        input[type="file"] {
             width: 100%;
             padding: 10px;
             border: 1px solid #333;
@@ -84,13 +89,66 @@
             opacity: 0.6;
             cursor: not-allowed;
         }
+        .btn-secondary {
+            background-color: #333;
+            color: #fff;
+            width: auto;
+            padding: 8px 14px;
+            font-size: 13px;
+            margin-top: 0;
+        }
+        .btn-secondary:hover {
+            background-color: #444;
+        }
+        .session-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            background-color: #2c2c2c;
+            color: var(--secondary-color);
+            margin-left: 6px;
+        }
+        .hint {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-top: 8px;
+        }
         .error { color: var(--error-color); }
-        .success { color: #03dac6; }
-        #downloadStatus, #uploadStatus {
-            margin-top: 15px;
+        .success { color: var(--secondary-color); }
+        #loginStatus, #downloadStatus, #uploadStatus {
+            margin-top: 12px;
             font-weight: bold;
             text-align: center;
         }
+        .hidden { display: none; }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+            margin-top: 12px;
+        }
+        th, td {
+            padding: 8px 10px;
+            border-bottom: 1px solid #333;
+            text-align: left;
+            word-break: break-word;
+        }
+        th {
+            color: var(--text-secondary);
+            font-weight: 600;
+        }
+        .status-SUCCESS { color: var(--secondary-color); font-weight: bold; }
+        .status-DENIED, .status-FAILED { color: var(--error-color); font-weight: bold; }
+        .table-wrap { overflow-x: auto; }
     </style>
 </head>
 <body>
@@ -98,7 +156,40 @@
 <div class="container">
     <h1>CHRONOLOCK ENGINE</h1>
 
-    <div class="card">
+    <!-- Login Card -->
+    <div class="card" id="loginCard">
+        <h2>Sign In</h2>
+        <form id="loginForm">
+            <div class="form-group">
+                <label>Username</label>
+                <input type="text" id="loginUsername" autocomplete="username" placeholder="admin / pune01 / pune02" required>
+            </div>
+            <div class="form-group">
+                <label>Password</label>
+                <input type="password" id="loginPassword" autocomplete="current-password" required>
+            </div>
+            <button type="submit">Login</button>
+            <div id="loginStatus"></div>
+        </form>
+        <div class="hint">
+            Starter accounts — Admin: <strong>admin / admin123</strong> | Centers: <strong>pune01 / center123</strong>, <strong>pune02 / center123</strong>
+        </div>
+    </div>
+
+    <!-- Active Session Bar -->
+    <div class="card hidden" id="sessionCard">
+        <div class="session-bar">
+            <div>
+                Signed in as <strong id="sessionUser"></strong>
+                <span class="badge" id="sessionRole"></span>
+                <span class="badge" id="sessionCenter"></span>
+            </div>
+            <button type="button" class="btn-secondary" id="logoutBtn">Logout</button>
+        </div>
+    </div>
+
+    <!-- Upload Card (ADMIN only) -->
+    <div class="card hidden" id="uploadCard">
         <h2>Secure New Exam</h2>
         <form id="uploadForm">
             <div class="form-group">
@@ -122,20 +213,77 @@
         </form>
     </div>
 
-    <div class="card">
+    <!-- Unlock Card (CENTER & ADMIN) -->
+    <div class="card hidden" id="unlockCard">
         <h2>Unlock Exam</h2>
         <form id="downloadForm">
             <div class="form-group">
                 <label>Paper Code</label>
                 <input type="text" id="downloadPaperCode" maxlength="64" autocomplete="off" required>
             </div>
-            <button type="submit">Request Decryption</button>
+            <div class="hint">
+                Center ID is automatically pulled and stamped from your verified JWT: <strong id="unlockCenterLabel"></strong>
+            </div>
+            <button type="submit">Decrypt &amp; Watermark</button>
             <div id="downloadStatus"></div>
         </form>
+    </div>
+
+    <!-- Audit Logs Card (ADMIN only) -->
+    <div class="card hidden" id="auditCard">
+        <div class="session-bar">
+            <h2 style="border:none; margin:0; padding:0;">Recent Audit Logs</h2>
+            <button type="button" class="btn-secondary" id="refreshLogsBtn">Refresh</button>
+        </div>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Action</th>
+                    <th>Status</th>
+                    <th>Paper</th>
+                    <th>Actor / Center</th>
+                    <th>Details</th>
+                </tr>
+                </thead>
+                <tbody id="auditTableBody">
+                <tr><td colspan="6" style="color: var(--text-secondary);">No logs loaded yet.</td></tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 
 <script>
+    let jwtToken = null;
+    let currentSession = null;
+
+    function authHeaders() {
+        return jwtToken ? { 'Authorization': `Bearer ${jwtToken}` } : {};
+    }
+
+    function updateUI() {
+        const loggedIn = Boolean(jwtToken && currentSession);
+        const isAdmin = loggedIn && currentSession.role === 'ADMIN';
+
+        document.getElementById('loginCard').classList.toggle('hidden', loggedIn);
+        document.getElementById('sessionCard').classList.toggle('hidden', !loggedIn);
+        document.getElementById('unlockCard').classList.toggle('hidden', !loggedIn);
+        document.getElementById('uploadCard').classList.toggle('hidden', !isAdmin);
+        document.getElementById('auditCard').classList.toggle('hidden', !isAdmin);
+
+        if (loggedIn) {
+            document.getElementById('sessionUser').textContent = currentSession.username;
+            document.getElementById('sessionRole').textContent = currentSession.role;
+            document.getElementById('sessionCenter').textContent = currentSession.centerId;
+            document.getElementById('unlockCenterLabel').textContent = currentSession.centerId;
+            if (isAdmin) {
+                loadAuditLogs();
+            }
+        }
+    }
+
     async function readErrorMessage(response, fallback) {
         const raw = (await response.text()).trim();
         if (!raw) return fallback;
@@ -153,6 +301,101 @@
         return (raw.startsWith('<') || raw.startsWith('{')) ? fallback : raw;
     }
 
+    async function loadAuditLogs() {
+        const tbody = document.getElementById('auditTableBody');
+        tbody.innerHTML = '<tr><td colspan="6" style="color: var(--text-secondary);">Loading...</td></tr>';
+        try {
+            const response = await fetch('/api/audit-logs', {
+                headers: authHeaders(),
+                cache: 'no-store'
+            });
+            if (!response.ok) {
+                tbody.innerHTML = `<tr><td colspan="6" class="error">Failed to load logs (HTTP ${response.status}).</td></tr>`;
+                return;
+            }
+            const logs = await response.json();
+            if (!Array.isArray(logs) || logs.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6" style="color: var(--text-secondary);">No audit events recorded yet.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = '';
+            for (const log of logs) {
+                const tr = document.createElement('tr');
+                const ts = log.timestamp ? log.timestamp.replace('T', ' ').slice(0, 19) : '';
+                const cells = [
+                    { text: ts, cls: '' },
+                    { text: log.action || '', cls: '' },
+                    { text: log.status || '', cls: `status-${log.status}` },
+                    { text: log.paperCode || '', cls: '' },
+                    { text: log.actor || '', cls: '' },
+                    { text: log.details || '', cls: '' }
+                ];
+                for (const c of cells) {
+                    const td = document.createElement('td');
+                    td.textContent = c.text;
+                    if (c.cls) td.className = c.cls;
+                    tr.appendChild(td);
+                }
+                tbody.appendChild(tr);
+            }
+        } catch (err) {
+            tbody.innerHTML = `<tr><td colspan="6" class="error">Error: ${err.message}</td></tr>`;
+        }
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const statusDiv = document.getElementById('loginStatus');
+        const username = document.getElementById('loginUsername').value.trim();
+        const password = document.getElementById('loginPassword').value;
+
+        statusDiv.textContent = 'Signing in...';
+        statusDiv.className = '';
+        submitBtn.disabled = true;
+
+        try {
+            const response = await fetch('/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password })
+            });
+
+            if (!response.ok) {
+                statusDiv.textContent = await readErrorMessage(response, 'Invalid username or password.');
+                statusDiv.className = 'error';
+                return;
+            }
+
+            const data = await response.json();
+            jwtToken = data.token;
+            currentSession = {
+                username: data.username,
+                role: data.role,
+                centerId: data.centerId
+            };
+            statusDiv.textContent = '';
+            form.reset();
+            updateUI();
+        } catch (error) {
+            statusDiv.textContent = `Login failed: ${error.message}`;
+            statusDiv.className = 'error';
+        } finally {
+            submitBtn.disabled = false;
+        }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+        jwtToken = null;
+        currentSession = null;
+        document.getElementById('uploadStatus').textContent = '';
+        document.getElementById('downloadStatus').textContent = '';
+        updateUI();
+    });
+
+    document.getElementById('refreshLogsBtn').addEventListener('click', loadAuditLogs);
+
     document.getElementById('uploadForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const form = e.currentTarget;
@@ -166,6 +409,7 @@
         try {
             const response = await fetch('/api/exams/upload', {
                 method: 'POST',
+                headers: authHeaders(),
                 body: new FormData(form)
             });
 
@@ -176,6 +420,7 @@
                     : 'Exam secured successfully!';
                 statusDiv.className = 'success';
                 form.reset();
+                loadAuditLogs();
             } else {
                 statusDiv.textContent = await readErrorMessage(
                     response,
@@ -204,14 +449,15 @@
             return;
         }
 
-        statusDiv.textContent = 'Checking time-lock...';
+        statusDiv.textContent = 'Decrypting and applying forensic watermark...';
         statusDiv.className = '';
         submitBtn.disabled = true;
 
         try {
             const response = await fetch(`/api/exams/unlock/${encodeURIComponent(paperCode)}`, {
                 method: 'POST',
-                cache: 'no-store'
+                cache: 'no-store',
+                headers: authHeaders()
             });
 
             if (!response.ok) {
@@ -223,6 +469,7 @@
                 }
                 statusDiv.textContent = await readErrorMessage(response, fallback);
                 statusDiv.className = 'error';
+                if (currentSession?.role === 'ADMIN') loadAuditLogs();
                 return;
             }
 
@@ -237,21 +484,24 @@
                 return;
             }
 
-            statusDiv.textContent = 'Paper unlocked. Downloading PDF...';
+            statusDiv.textContent = `Paper unlocked & watermarked for ${currentSession.centerId}. Downloading PDF...`;
             statusDiv.className = 'success';
 
             const safeCode = paperCode.replace(/[^a-zA-Z0-9_-]/g, '_');
+            const safeCenter = currentSession.centerId.replace(/[^a-zA-Z0-9_-]/g, '_');
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.style.display = 'none';
             a.href = url;
-            a.download = `Unlocked_${safeCode}.pdf`;
+            a.download = `Unlocked_${safeCode}_${safeCenter}.pdf`;
             document.body.appendChild(a);
             a.click();
             setTimeout(() => {
                 document.body.removeChild(a);
                 window.URL.revokeObjectURL(url);
             }, 1000);
+
+            if (currentSession?.role === 'ADMIN') loadAuditLogs();
         } catch (error) {
             statusDiv.textContent = `Request failed: ${error.message}`;
             statusDiv.className = 'error';
