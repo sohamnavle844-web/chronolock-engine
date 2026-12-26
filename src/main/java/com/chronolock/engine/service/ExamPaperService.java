@@ -161,10 +161,11 @@ public class ExamPaperService {
             );
         }
 
-        // 4. Stamp dynamic forensic watermark strictly in RAM
+        // 4. Stamp dynamic forensic watermark and flatten pages strictly in RAM
         byte[] watermarkedPdf;
         try {
-            watermarkedPdf = PdfWatermarkUtil.applyWatermark(plainPdf, normalizedCode, normalizedCenter);
+            watermarkedPdf = PdfWatermarkUtil.applyForensicWatermarkAndFlatten(
+                    plainPdf, normalizedCode, normalizedCenter);
         } catch (IOException e) {
             throw new ResponseStatusException(
                     HttpStatus.INTERNAL_SERVER_ERROR,

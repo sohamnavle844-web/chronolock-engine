@@ -31,4 +31,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### ChronoLock Local Secrets & Encrypted Vault ###
 src/main/resources/application.properties
+src/main/resources/application-local.properties
+Vault/
+*.enc
