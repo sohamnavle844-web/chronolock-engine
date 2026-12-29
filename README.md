@@ -56,3 +56,8 @@ Copy `src/main/resources/application.properties.example` to `src/main/resources/
 ```bash
 mvn spring-boot:run
 ```
+
+### Rotating the encryption key
+- The AES-256-GCM encryption key is **required at startup** via `CHRONOLOCK_CRYPTO_SECRET_KEY` (there is no default value).
+- Changing the key makes **all existing `.enc` vault files unreadable** (decryption will fail the GCM integrity check). Before switching keys in production, plan to either re-upload the exam papers under the new key or decrypt and re-encrypt the existing `.enc` files offline with the new key.
+- The previous hardcoded encryption key remains in git history and **must be treated as compromised** — do not reuse it, and rotate it on every environment.
