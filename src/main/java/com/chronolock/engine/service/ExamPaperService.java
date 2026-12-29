@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.UUID;
@@ -25,10 +26,13 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ExamPaperService {
 
+    public static final String UNAVAILABLE_MESSAGE =
+            "Access denied: exam paper is not available for unlock.";
     private static final byte[] PDF_MAGIC_BYTES = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
     private final ExamPaperRepository repository;
     private final EncryptionUtil encryptionUtil;
+    private final Clock clock;
 
     @Value("${chronolock.storage.dir:C:/ChronoLock/Vault}")
     private String storageDirectory;
@@ -115,16 +119,16 @@ public class ExamPaperService {
                 : centerId.trim();
 
         ExamPaper paper = repository.findByPaperCode(normalizedCode)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
+                .orElseThrow(() -> new UnlockDeniedException(
+                        "FAILED",
                         "Exam paper not found: " + normalizedCode
                 ));
 
         // 1. Check time-lock
         boolean shouldUnlock = paper.isLocked();
-        if (shouldUnlock && LocalDateTime.now().isBefore(paper.getScheduledUnlockTime())) {
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
+        if (shouldUnlock && LocalDateTime.now(clock).isBefore(paper.getScheduledUnlockTime())) {
+            throw new UnlockDeniedException(
+                    "DENIED",
                     "Access Denied: The scheduled unlock time has not been reached."
             );
         }
@@ -193,6 +197,29 @@ public class ExamPaperService {
             Files.deleteIfExists(path);
         } catch (IOException ignored) {
             // Best-effort cleanup so failed DB saves do not leave orphan files
+        }
+    }
+
+    /**
+     * Externally identical 403 response for missing and time-locked papers so callers
+     * cannot probe paper codes, while preserving accurate internal audit details.
+     */
+    public static class UnlockDeniedException extends ResponseStatusException {
+        private final String auditStatus;
+        private final String auditDetail;
+
+        public UnlockDeniedException(String auditStatus, String auditDetail) {
+            super(HttpStatus.FORBIDDEN, UNAVAILABLE_MESSAGE);
+            this.auditStatus = auditStatus;
+            this.auditDetail = auditDetail;
+        }
+
+        public String getAuditStatus() {
+            return auditStatus;
+        }
+
+        public String getAuditDetail() {
+            return auditDetail;
         }
     }
 }

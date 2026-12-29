@@ -99,10 +99,23 @@ public class ExamController {
             auditLogRepository.save(new AuditLog(
                     "UNLOCK", "SUCCESS", code, center,
                     "Issued watermarked PDF to " + actor));
+        } catch (ExamPaperService.UnlockDeniedException ex) {
+            auditLogRepository.save(new AuditLog(
+                    "UNLOCK", ex.getAuditStatus(), code, center,
+                    truncate(ex.getAuditDetail(), 255)));
+            throw ex;
         } catch (ResponseStatusException ex) {
             String status = ex.getStatusCode().value() == 403 ? "DENIED" : "FAILED";
             auditLogRepository.save(new AuditLog(
-                    "UNLOCK", status, code, center, ex.getReason()));
+                    "UNLOCK", status, code, center, truncate(ex.getReason(), 255)));
+            throw ex;
+        } catch (RuntimeException ex) {
+            String detail = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                    ? ex.getMessage()
+                    : ex.getClass().getSimpleName();
+            auditLogRepository.save(new AuditLog(
+                    "UNLOCK", "FAILED", code, center,
+                    truncate("Unexpected error: " + detail, 255)));
             throw ex;
         }
 
@@ -151,5 +164,12 @@ public class ExamController {
             return centerId;
         }
         return currentActor();
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 }
